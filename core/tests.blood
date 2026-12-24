@@ -1,0 +1,142 @@
+namespace ksblr_core
+
+test "utf8 umlaut char count and calm word wrap" {
+    assert(utf8_char_count("Fürbitte") == 8)
+    assert(utf8_char_count("Matthäus") == 8)
+    assert(utf8_char_count("Gruß") == 4)
+
+    let text = "Liebe Gemeinde in Neckarwestheim, heute hören wir aus dem Epheserbrief über Gottes Kraft und Frieden."
+    let lines = wrap_lines(text, 44, 2)
+    assert(lines.len() == 2)
+    if lines.get_cloned(0) is .Some(l0) {
+        assert(utf8_char_count(l0) <= 44)
+    }
+    if lines.get_cloned(1) is .Some(l1) {
+        assert(utf8_char_count(l1) <= 44)
+        assert(contains_substring(l1, "Frieden."))
+    }
+}
+
+test "whisper artifact and hallucination filter" {
+    assert(clean_whisper_chunk("[Musik] (Musik) (Gesang) [Gesang] (Orgel) [Orgel] ♪ ♫ (Stille) [BLANK_AUDIO]").is_empty())
+    assert(clean_whisper_chunk("Untertitel der Amara.org-Community").is_empty())
+    assert(clean_whisper_chunk("Vielen Dank fürs Zuschauen!").is_empty())
+    let cleaned = clean_whisper_chunk("  [Musik]  Wir singen   Halleluja  (Applaus) ")
+    assert(cleaned == "Wir singen Halleluja")
+}
+
+test "church glossary built-in and custom glossary.txt line" {
+    let e = SubEngine.new()
+    e.set_state(SubState.Live, 500)
+    assert(e.load_glossary_line("# Kommentarzeile") == false)
+    assert(e.load_glossary_line("wahlfeld=Neckarwestheim-Nord") == true)
+
+    let ok = e.push_chunk("Willkommen in neckar westheim zum abendmal, wir lesen efeser und matthaeus.", 1000)
+    assert(ok)
+    assert(contains_substring(e.rolling_text, "Neckarwestheim"))
+    assert(contains_substring(e.rolling_text, "Abendmahl"))
+    assert(contains_substring(e.rolling_text, "Epheser"))
+    assert(contains_substring(e.rolling_text, "Matthäus"))
+}
+
+test "script hint extraction, whisper prompt, and live fuzzy correction" {
+    let script = "# Predigt am 4. Advent\n\nHeute betrachten wir Epheser 6,10 und Lukas 2,1-14.\nDietrich Bonhoeffer schrieb über die Waffenrüstung Gottes in der Gregoriuskirche in Neckarwestheim.\nDas griechische Wort Agrypnuntes bedeutet wachsam bleiben."
+    let e = SubEngine.new()
+    e.set_state(SubState.Live, 500)
+    let count = e.load_script(script)
+    assert(count >= 5)
+
+    let prompt = e.whisper_prompt()
+    assert(contains_substring(prompt, "Epheser 6,10"))
+    assert(contains_substring(prompt, "Lukas 2,1-14"))
+    assert(contains_substring(prompt, "Bonhoeffer"))
+    assert(prompt.len() <= 230)
+
+    // Live-Fuzzy-Nachkorrektur bei knappen Verhoerern
+    let _ok = e.push_chunk("Dietrich Bonnhoefer sprach in der Gregoriuskirch ueber Agrypnountes.", 2000)
+    assert(contains_substring(e.rolling_text, "Bonhoeffer"))
+    assert(contains_substring(e.rolling_text, "Gregoriuskirche"))
+    assert(contains_substring(e.rolling_text, "Agrypnuntes"))
+}
+
+test "silence timeout hides bar cleanly and speech re-enables it" {
+    let e = SubEngine.new()
+    e.set_state(SubState.Live, 500)
+    e.set_layout(48, 2, 6000, FontSize.Gross, BarPosition.Unten, BeamerTheme.BeamerWeiss)
+    let _ok = e.push_chunk("Der Herr segne dich und behüte dich.", 1000)
+    assert(e.visible)
+    assert(e.active_lines().len() >= 1)
+
+    let _t1 = e.tick_ms(5000)
+    assert(e.visible)
+
+    let changed = e.tick_ms(7500)
+    assert(changed)
+    assert(!e.visible)
+    assert(e.active_lines().len() == 0)
+
+    let _ok2 = e.push_chunk("Amen.", 9000)
+    assert(e.visible)
+}
+
+test "state transitions and colorblind-safe symbols" {
+    let e = SubEngine.new()
+    assert(SubState.Live.symbol() == "[LIVE]")
+    assert(SubState.Pause.symbol() == "[PAUSE]")
+    assert(SubState.Stumm.symbol() == "[STUMM]")
+    assert(SubState.Leer.symbol() == "[--]")
+
+    // Standard-Startzustand ist PAUSE (Standby fuer Lieder/Musik)
+    assert(e.state == SubState.Pause)
+    assert(!e.visible)
+    let ignored_init = e.push_chunk("Liedstrophe vor der Predigt.", 500)
+    assert(!ignored_init)
+
+    // Ein Klick auf Predigt: LIVE schaltet scharf
+    e.set_state(SubState.Live, 1000)
+    let _ok = e.push_chunk("Wir feiern Gottesdienst.", 1000)
+    assert(e.visible)
+
+    // Zweiter Klick -> PAUSE blendet Overlay sofort wieder aus
+    e.set_state(SubState.Pause, 1500)
+    let ignored = e.push_chunk("Das sollte pausiert sein.", 2000)
+    assert(!ignored)
+    assert(!e.visible)
+
+    e.set_state(SubState.Stumm, 2500)
+    assert(!e.visible)
+
+    e.set_state(SubState.Live, 3000)
+    assert(e.visible)
+
+    e.set_state(SubState.Leer, 3500)
+    assert(!e.visible)
+    assert(e.rolling_text.is_empty())
+}
+
+test "cabi state roundtrip and json snapshot" {
+    let state: [u8; 32768] = [0u8; 32768]
+    let out: [u8; 8192] = [0u8; 8192]
+    let prompt_buf: [u8; 512] = [0u8; 512]
+
+    let n0 = sub_init(mut state)
+    assert(n0 > 0u32)
+    let _live = sub_set_state(mut state, 0u32, 1000)
+
+    let script = "Predigt ueber Epheser 6,10 in Neckarwestheim mit Dietrich Bonhoeffer."
+    let n1 = sub_load_script(mut state, std.bytes.of_str(script))
+    assert(n1 > 0u32)
+
+    let pn = sub_build_whisper_prompt(state, mut prompt_buf)
+    assert(pn > 20u32)
+
+    let chunk = "[Musik] Liebe Gemeinde in neckar westheim, Bonnhoefer gruesst."
+    let n2 = sub_push_chunk(mut state, std.bytes.of_str(chunk), 5000)
+    assert(n2 > 0u32)
+
+    let jn = sub_render_json(state, mut out)
+    assert(jn > 50u32)
+
+    let lines_n = sub_get_lines(state, mut out)
+    assert(lines_n > 10u32)
+}

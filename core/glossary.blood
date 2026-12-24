@@ -1,0 +1,227 @@
+namespace ksblr_core
+
+// Kirchen- und Bibel-Korrekturwoerterbuch (eingebaut + erweiterbar per glossary.txt).
+
+pub struct GlossaryRule {
+    pub wrong_norm: str
+    pub right: str
+}
+
+pub fn default_church_glossary() -> Vec<GlossaryRule> {
+    let rules: Vec<GlossaryRule> = []
+    add_rule(mut rules, "neckarwestheim", "Neckarwestheim")
+    add_rule(mut rules, "neckarwesthain", "Neckarwestheim")
+    add_rule(mut rules, "neckarwestham", "Neckarwestheim")
+    add_rule(mut rules, "neckar westheim", "Neckarwestheim")
+    add_rule(mut rules, "kyrie", "Kyrie")
+    add_rule(mut rules, "kuerie", "Kyrie")
+    add_rule(mut rules, "kirie", "Kyrie")
+    add_rule(mut rules, "halleluja", "Halleluja")
+    add_rule(mut rules, "haleluja", "Halleluja")
+    add_rule(mut rules, "epheser", "Epheser")
+    add_rule(mut rules, "efeser", "Epheser")
+    add_rule(mut rules, "epheserbrief", "Epheserbrief")
+    add_rule(mut rules, "psalmen", "Psalmen")
+    add_rule(mut rules, "psalm", "Psalm")
+    add_rule(mut rules, "abendmahl", "Abendmahl")
+    add_rule(mut rules, "abendmal", "Abendmahl")
+    add_rule(mut rules, "lukas", "Lukas")
+    add_rule(mut rules, "matthaeus", "Matthäus")
+    add_rule(mut rules, "mateus", "Matthäus")
+    add_rule(mut rules, "paulus", "Paulus")
+    add_rule(mut rules, "gemeinde", "Gemeinde")
+    add_rule(mut rules, "fuerbitte", "Fürbitte")
+    add_rule(mut rules, "fuerbitten", "Fürbitten")
+    add_rule(mut rules, "segen", "Segen")
+    add_rule(mut rules, "vaterunser", "Vaterunser")
+    add_rule(mut rules, "vater unser", "Vaterunser")
+    add_rule(mut rules, "evangelium", "Evangelium")
+    add_rule(mut rules, "gottesdienst", "Gottesdienst")
+    add_rule(mut rules, "pfarrhaus", "Pfarrhaus")
+    add_rule(mut rules, "korinther", "Korinther")
+    add_rule(mut rules, "korinter", "Korinther")
+    add_rule(mut rules, "jesaja", "Jesaja")
+    add_rule(mut rules, "philipper", "Philipper")
+    add_rule(mut rules, "galater", "Galater")
+    add_rule(mut rules, "roemer", "Römer")
+    add_rule(mut rules, "elkw", "ELKW")
+    add_rule(mut rules, "hosianna", "Hosianna")
+    add_rule(mut rules, "gloria", "Gloria")
+    add_rule(mut rules, "amen", "Amen")
+    rules
+}
+
+pub fn add_rule(mut rules: Vec<GlossaryRule>, wrong: str, right: str) {
+    let wn = normalize_de_key(trim_spaces(wrong))
+    let rv = trim_spaces(right)
+    if wn.is_empty() || rv.is_empty() {
+        return
+    }
+    // Vorhandene Regel aktualisieren, falls vorhanden
+    let i: u64 = 0
+    while i < rules.len() {
+        if rules.get_cloned(i) is .Some(r) {
+            if r.wrong_norm == wn {
+                rules[i] = GlossaryRule { wrong_norm: wn, right: rv }
+                return
+            }
+        }
+        i += 1
+    }
+    rules.push(GlossaryRule { wrong_norm: wn, right: rv })
+}
+
+// Parst eine Zeile aus glossary.txt im Format "falsch=richtig" (Kommentare mit # ignoriert).
+pub fn parse_glossary_line(mut rules: Vec<GlossaryRule>, line: str) -> bool {
+    let t = trim_spaces(line)
+    if t.is_empty() {
+        return false
+    }
+    let bs = std.bytes.of_str(t)
+    if bs[0] == 35u8 {
+        return false
+    }
+    let eq_idx: u64 = bs.len()
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == 61u8 {
+            eq_idx = i
+            break
+        }
+        i += 1
+    }
+    if eq_idx == 0 || eq_idx + 1 >= bs.len() {
+        return false
+    }
+    let left_b = std.bytes.Bytes.with_capacity(eq_idx)
+    let j: u64 = 0
+    while j < eq_idx {
+        left_b.push_byte(bs[j])
+        j += 1
+    }
+    let right_b = std.bytes.Bytes.with_capacity(bs.len() - eq_idx)
+    let k = eq_idx + 1
+    while k < bs.len() {
+        right_b.push_byte(bs[k])
+        k += 1
+    }
+    let wrong = trim_spaces(left_b.to_str() ?? "")
+    let right = trim_spaces(right_b.to_str() ?? "")
+    if wrong.is_empty() || right.is_empty() {
+        return false
+    }
+    add_rule(mut rules, wrong, right)
+    true
+}
+
+// Trennt fuehrende und abschliessende Satzzeichen von einem Wort ab.
+pub struct SplitToken {
+    pub prefix: str
+    pub core: str
+    pub suffix: str
+}
+
+pub fn split_token_punct(tok: str) -> SplitToken {
+    let bs = std.bytes.of_str(tok)
+    let start: u64 = 0
+    while start < bs.len() && is_word_punct(bs[start]) {
+        start += 1
+    }
+    let end = bs.len()
+    while end > start && is_word_punct(bs[end - 1]) {
+        end -= 1
+    }
+    let pre = std.bytes.Bytes.with_capacity(start)
+    let i: u64 = 0
+    while i < start {
+        pre.push_byte(bs[i])
+        i += 1
+    }
+    let core = std.bytes.Bytes.with_capacity(end - start)
+    let j = start
+    while j < end {
+        core.push_byte(bs[j])
+        j += 1
+    }
+    let suf = std.bytes.Bytes.with_capacity(bs.len() - end)
+    let k = end
+    while k < bs.len() {
+        suf.push_byte(bs[k])
+        k += 1
+    }
+    SplitToken {
+        prefix: pre.to_str() ?? "",
+        core: core.to_str() ?? "",
+        suffix: suf.to_str() ?? "",
+    }
+}
+
+priv fn lookup_glossary(rules: Vec<GlossaryRule>, norm_key: str) -> Option<str> {
+    let i: u64 = 0
+    while i < rules.len() {
+        if rules.get_cloned(i) is .Some(r) {
+            if r.wrong_norm == norm_key {
+                return .Some(r.right)
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+// Wendet 2-Wort-Phrasen und Einzelwort-Regeln aus dem Kirchenwoerterbuch an.
+pub fn apply_glossary(text: str, rules: Vec<GlossaryRule>) -> str {
+    let words = split_words(text)
+    if words.len() == 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len() + 32)
+    let i: u64 = 0
+    while i < words.len() {
+        if i > 0 {
+            out.push_byte(32u8)
+        }
+        if words.get_cloned(i) is .Some(w1) {
+            let t1 = split_token_punct(w1)
+            // Zuerst 2-Wort-Phrase pruefen (z. B. "neckar westheim" -> "Neckarwestheim")
+            let matched_pair = false
+            if i + 1 < words.len() && t1.suffix.is_empty() {
+                if words.get_cloned(i + 1) is .Some(w2) {
+                    let t2 = split_token_punct(w2)
+                    if t2.prefix.is_empty() && !t1.core.is_empty() && !t2.core.is_empty() {
+                        let pair_b = std.bytes.Bytes.with_capacity(t1.core.len() + t2.core.len() + 2)
+                        pair_b.push_str(normalize_de_key(t1.core))
+                        pair_b.push_byte(32u8)
+                        pair_b.push_str(normalize_de_key(t2.core))
+                        let pair_key = pair_b.to_str() ?? ""
+                        if lookup_glossary(rules, pair_key) is .Some(repl) {
+                            out.push_str(t1.prefix)
+                            out.push_str(repl)
+                            out.push_str(t2.suffix)
+                            i += 2
+                            matched_pair = true
+                        }
+                    }
+                }
+            }
+            if !matched_pair {
+                if !t1.core.is_empty() {
+                    let key = normalize_de_key(t1.core)
+                    if lookup_glossary(rules, key) is .Some(repl) {
+                        out.push_str(t1.prefix)
+                        out.push_str(repl)
+                        out.push_str(t1.suffix)
+                    } else {
+                        out.push_str(w1)
+                    }
+                } else {
+                    out.push_str(w1)
+                }
+                i += 1
+            }
+        } else {
+            i += 1
+        }
+    }
+    out.to_str() ?? text
+}

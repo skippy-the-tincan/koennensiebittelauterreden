@@ -1,0 +1,742 @@
+namespace ksblr_core
+
+// Zustandsmaschine, Stille-Timer, Theme- und Layout-Konfiguration fuer den Beamer-Untertitel-Kern.
+// Design-Vorgabe: Niemals Rot-gegen-Gruen als Statuskontrast; immer Symbole, Klartext und Helligkeit.
+
+@derive(Copy, Eq)
+pub enum SubState {
+    Live
+    Pause
+    Stumm
+    Leer
+}
+
+@derive(Copy, Eq)
+pub enum FontSize {
+    Klein
+    Mittel
+    Gross
+    SehrGross
+}
+
+@derive(Copy, Eq)
+pub enum BarPosition {
+    Unten
+    Oben
+}
+
+@derive(Copy, Eq)
+pub enum BeamerTheme {
+    BeamerWeiss
+    BeamerGelb
+    MonoBlau
+    MonoGruen
+    MonoRot
+}
+
+pub struct ThemePalette {
+    pub name: str
+    pub bg: str
+    pub fg: str
+    pub dim: str
+    pub border: str
+}
+
+pub fn SubState.symbol(s: SubState) -> str {
+    match s {
+        SubState.Live => "[LIVE]",
+        SubState.Pause => "[PAUSE]",
+        SubState.Stumm => "[STUMM]",
+        SubState.Leer => "[--]",
+    }
+}
+
+pub fn SubState.label(s: SubState) -> str {
+    match s {
+        SubState.Live => "LIVE",
+        SubState.Pause => "PAUSE",
+        SubState.Stumm => "STUMM",
+        SubState.Leer => "LEER",
+    }
+}
+
+pub fn SubState.to_u8(s: SubState) -> u8 {
+    match s {
+        SubState.Live => 0u8,
+        SubState.Pause => 1u8,
+        SubState.Stumm => 2u8,
+        SubState.Leer => 3u8,
+    }
+}
+
+pub fn SubState.from_u8(v: u8) -> SubState {
+    match v {
+        1u8 => SubState.Pause,
+        2u8 => SubState.Stumm,
+        3u8 => SubState.Leer,
+        _ => SubState.Live,
+    }
+}
+
+pub fn FontSize.label(f: FontSize) -> str {
+    match f {
+        FontSize.Klein => "klein",
+        FontSize.Mittel => "mittel",
+        FontSize.Gross => "gross",
+        FontSize.SehrGross => "sehr gross",
+    }
+}
+
+pub fn FontSize.pt(f: FontSize) -> u64 {
+    match f {
+        FontSize.Klein => 32,
+        FontSize.Mittel => 44,
+        FontSize.Gross => 56,
+        FontSize.SehrGross => 68,
+    }
+}
+
+pub fn FontSize.to_u8(f: FontSize) -> u8 {
+    match f {
+        FontSize.Klein => 0u8,
+        FontSize.Mittel => 1u8,
+        FontSize.Gross => 2u8,
+        FontSize.SehrGross => 3u8,
+    }
+}
+
+pub fn FontSize.from_u8(v: u8) -> FontSize {
+    match v {
+        0u8 => FontSize.Klein,
+        1u8 => FontSize.Mittel,
+        3u8 => FontSize.SehrGross,
+        _ => FontSize.Gross,
+    }
+}
+
+pub fn BarPosition.label(p: BarPosition) -> str {
+    match p {
+        BarPosition.Unten => "unten",
+        BarPosition.Oben => "oben",
+    }
+}
+
+pub fn BarPosition.to_u8(p: BarPosition) -> u8 {
+    match p {
+        BarPosition.Unten => 0u8,
+        BarPosition.Oben => 1u8,
+    }
+}
+
+pub fn BarPosition.from_u8(v: u8) -> BarPosition {
+    if v == 1u8 { BarPosition.Oben } else { BarPosition.Unten }
+}
+
+pub fn BeamerTheme.to_u8(t: BeamerTheme) -> u8 {
+    match t {
+        BeamerTheme.BeamerWeiss => 0u8,
+        BeamerTheme.BeamerGelb => 1u8,
+        BeamerTheme.MonoBlau => 2u8,
+        BeamerTheme.MonoGruen => 3u8,
+        BeamerTheme.MonoRot => 4u8,
+    }
+}
+
+pub fn BeamerTheme.from_u8(v: u8) -> BeamerTheme {
+    match v {
+        1u8 => BeamerTheme.BeamerGelb,
+        2u8 => BeamerTheme.MonoBlau,
+        3u8 => BeamerTheme.MonoGruen,
+        4u8 => BeamerTheme.MonoRot,
+        _ => BeamerTheme.BeamerWeiss,
+    }
+}
+
+pub fn BeamerTheme.palette(t: BeamerTheme) -> ThemePalette {
+    match t {
+        BeamerTheme.BeamerWeiss => ThemePalette {
+            name: "BEAMER WEISS",
+            bg: "#000000",
+            fg: "#FFFFFF",
+            dim: "#B8B8B8",
+            border: "#3A3A3A",
+        },
+        BeamerTheme.BeamerGelb => ThemePalette {
+            name: "BEAMER GELB",
+            bg: "#000000",
+            fg: "#FFE600",
+            dim: "#B8A800",
+            border: "#4A4300",
+        },
+        BeamerTheme.MonoBlau => ThemePalette {
+            name: "MONO BLAU",
+            bg: "#000000",
+            fg: "#66CCFF",
+            dim: "#2B7AA3",
+            border: "#1A4D66",
+        },
+        BeamerTheme.MonoGruen => ThemePalette {
+            name: "MONO GRUEN",
+            bg: "#000000",
+            fg: "#66FF99",
+            dim: "#2B9E55",
+            border: "#1A5E33",
+        },
+        BeamerTheme.MonoRot => ThemePalette {
+            name: "MONO ROT",
+            bg: "#000000",
+            fg: "#FF6666",
+            dim: "#A33B3B",
+            border: "#662424",
+        },
+    }
+}
+
+pub struct SubEngine {
+    pub state: SubState
+    pub max_chars: u64
+    pub max_lines: u64
+    pub silence_timeout_ms: u64
+    pub font_size: FontSize
+    pub position: BarPosition
+    pub theme: BeamerTheme
+    pub visible: bool
+    pub last_speech_ms: u64
+    pub last_tick_ms: u64
+    pub chunk_count: u32
+    pub rolling_text: str
+    pub manual_text: str
+    pub last_raw_chunk: str
+    pub glossary: Vec<GlossaryRule>
+    pub script_hints: Vec<ScriptHint>
+}
+
+pub const DEFAULT_MAX_CHARS: u64 = 52
+pub const DEFAULT_MAX_LINES: u64 = 2
+pub const DEFAULT_SILENCE_TIMEOUT_MS: u64 = 8000
+pub const MAX_ROLLING_BYTES: u64 = 900
+
+pub fn SubEngine.new() -> SubEngine {
+    SubEngine {
+        state: SubState.Pause,
+        max_chars: DEFAULT_MAX_CHARS,
+        max_lines: DEFAULT_MAX_LINES,
+        silence_timeout_ms: DEFAULT_SILENCE_TIMEOUT_MS,
+        font_size: FontSize.Gross,
+        position: BarPosition.Unten,
+        theme: BeamerTheme.BeamerWeiss,
+        visible: false,
+        last_speech_ms: 0,
+        last_tick_ms: 0,
+        chunk_count: 0u32,
+        rolling_text: "",
+        manual_text: "",
+        last_raw_chunk: "",
+        glossary: default_church_glossary(),
+        script_hints: [],
+    }
+}
+
+priv fn trim_rolling_tail(s: str, max_bytes: u64) -> str {
+    let bs = std.bytes.of_str(s)
+    if bs.len() <= max_bytes {
+        return s.clone()
+    }
+    let start = bs.len() - max_bytes
+    // Auf Wortgrenze vorruecken, um kein UTF-8-Zeichen oder Wort zu zerschneiden
+    while start < bs.len() && bs[start] != 32u8 {
+        start += 1
+    }
+    while start < bs.len() && bs[start] == 32u8 {
+        start += 1
+    }
+    let out = std.bytes.Bytes.with_capacity(bs.len() - start)
+    let i = start
+    while i < bs.len() {
+        out.push_byte(bs[i])
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+// Verarbeitet einen neuen Text-Chunk aus whisper-stream oder CLI.
+pub fn SubEngine.push_chunk(mut e: SubEngine, raw_chunk: str, now_ms: u64) -> bool {
+    e.last_tick_ms = now_ms
+    if e.state == SubState.Pause || e.state == SubState.Stumm {
+        return false
+    }
+    let cleaned = clean_whisper_chunk(raw_chunk)
+    if cleaned.is_empty() {
+        return false
+    }
+    let with_glossary = apply_glossary(cleaned, e.glossary)
+    let corrected = apply_script_hints(with_glossary, e.script_hints)
+    if corrected.is_empty() {
+        return false
+    }
+
+    e.last_raw_chunk = corrected.clone()
+    e.manual_text = ""
+
+    // Doppelte identische Chunks am Ende vermeiden (typisch bei whisper-stream Overlap)
+    if e.rolling_text == corrected {
+        e.last_speech_ms = now_ms
+        e.visible = true
+        e.state = SubState.Live
+        return true
+    }
+
+    let next_b = std.bytes.Bytes.with_capacity(e.rolling_text.len() + corrected.len() + 2)
+    if !e.rolling_text.is_empty() {
+        next_b.push_str(e.rolling_text)
+        next_b.push_byte(32u8)
+    }
+    next_b.push_str(corrected)
+    e.rolling_text = trim_rolling_tail(next_b.to_str() ?? "", MAX_ROLLING_BYTES)
+
+    e.chunk_count += 1u32
+    e.last_speech_ms = now_ms
+    e.visible = true
+    e.state = SubState.Live
+    true
+}
+
+// Manuelle Einblendung durch den Operator (z. B. Liednummer oder Ansage).
+pub fn SubEngine.push_manual(mut e: SubEngine, text: str, now_ms: u64) -> bool {
+    e.last_tick_ms = now_ms
+    let cleaned = collapse_spaces(text)
+    if cleaned.is_empty() {
+        return false
+    }
+    let with_glossary = apply_glossary(cleaned, e.glossary)
+    let corrected = apply_script_hints(with_glossary, e.script_hints)
+    e.manual_text = corrected
+    e.last_speech_ms = now_ms
+    e.visible = true
+    true
+}
+
+// Zeitfortschritt pruefen: bei Stille >= silence_timeout_ms Balken sauber ausblenden,
+// damit Bibelstellen in Keynote wieder komplett frei stehen.
+pub fn SubEngine.tick_ms(mut e: SubEngine, now_ms: u64) -> bool {
+    e.last_tick_ms = now_ms
+    if e.state == SubState.Pause {
+        return false
+    }
+    if e.state == SubState.Stumm || e.state == SubState.Leer {
+        if e.visible {
+            e.visible = false
+            return true
+        }
+        return false
+    }
+    if e.visible && e.last_speech_ms > 0 && now_ms >= e.last_speech_ms {
+        let elapsed = now_ms - e.last_speech_ms
+        if elapsed >= e.silence_timeout_ms {
+            e.visible = false
+            e.rolling_text = ""
+            e.manual_text = ""
+            return true
+        }
+    }
+    false
+}
+
+pub fn SubEngine.set_state(mut e: SubEngine, st: SubState, now_ms: u64) {
+    e.last_tick_ms = now_ms
+    e.state = st
+    match st {
+        SubState.Stumm => {
+            e.visible = false
+        },
+        SubState.Leer => {
+            e.visible = false
+            e.rolling_text = ""
+            e.manual_text = ""
+        },
+        SubState.Live => {
+            if !e.rolling_text.is_empty() || !e.manual_text.is_empty() {
+                e.visible = true
+                e.last_speech_ms = now_ms
+            }
+        },
+        SubState.Pause => {
+            // Standby (z. B. waehrend Liedern): Overlay sofort ausblenden
+            e.visible = false
+        },
+    }
+}
+
+pub fn SubEngine.clear(mut e: SubEngine, now_ms: u64) {
+    e.last_tick_ms = now_ms
+    e.rolling_text = ""
+    e.manual_text = ""
+    e.visible = false
+}
+
+pub fn SubEngine.set_layout(
+    mut e: SubEngine,
+    max_chars: u64,
+    max_lines: u64,
+    silence_timeout_ms: u64,
+    font_size: FontSize,
+    position: BarPosition,
+    theme: BeamerTheme
+) {
+    e.max_chars = if max_chars < 28 { 28 } else if max_chars > 72 { 72 } else { max_chars }
+    e.max_lines = if max_lines < 1 { 1 } else if max_lines > 3 { 3 } else { max_lines }
+    e.silence_timeout_ms = if silence_timeout_ms < 2000 { 2000 } else if silence_timeout_ms > 30000 { 30000 } else { silence_timeout_ms }
+    e.font_size = font_size
+    e.position = position
+    e.theme = theme
+}
+
+pub fn SubEngine.load_glossary_line(mut e: SubEngine, line: str) -> bool {
+    parse_glossary_line(mut e.glossary, line)
+}
+
+pub fn SubEngine.load_script(mut e: SubEngine, script_text: str) -> u64 {
+    e.script_hints = extract_script_hints(script_text)
+    e.script_hints.len()
+}
+
+pub fn SubEngine.whisper_prompt(e: SubEngine) -> str {
+    build_whisper_prompt(e.script_hints, 220)
+}
+
+pub fn SubEngine.active_lines(e: SubEngine) -> Vec<str> {
+    if !e.visible || e.state == SubState.Stumm || e.state == SubState.Leer {
+        return []
+    }
+    let src = if !e.manual_text.is_empty() { e.manual_text } else { e.rolling_text }
+    if src.is_empty() {
+        return []
+    }
+    wrap_lines(src, e.max_chars, e.max_lines)
+}
+
+pub fn SubEngine.lines_text(e: SubEngine) -> str {
+    let lines = e.active_lines()
+    if lines.len() == 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(256)
+    let i: u64 = 0
+    while i < lines.len() {
+        if i > 0 {
+            out.push_byte(10u8)
+        }
+        if lines.get_cloned(i) is .Some(ln) {
+            out.push_str(ln)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+// --- JSON-Export fuer macOS-App, CLI und Web-Vorschau ---
+
+priv fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34u8)
+    let bs = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < bs.len() {
+        let c = bs[i]
+        if c == 34u8 {
+            out.push_byte(92u8)
+            out.push_byte(34u8)
+        } else if c == 92u8 {
+            out.push_byte(92u8)
+            out.push_byte(92u8)
+        } else if c == 10u8 {
+            out.push_byte(92u8)
+            out.push_byte(110u8)
+        } else if c == 13u8 {
+            out.push_byte(92u8)
+            out.push_byte(114u8)
+        } else if c < 32u8 {
+            out.push_byte(32u8)
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.push_byte(34u8)
+}
+
+priv fn push_kv_s(mut b: std.bytes.Bytes, first: bool, k: str, v: str) {
+    if !first { b.push_byte(44u8) }
+    push_json_str(mut b, k)
+    b.push_byte(58u8)
+    push_json_str(mut b, v)
+}
+
+priv fn push_kv_u(mut b: std.bytes.Bytes, first: bool, k: str, v: u64) {
+    if !first { b.push_byte(44u8) }
+    push_json_str(mut b, k)
+    b.push_byte(58u8)
+    b.push_u64(v)
+}
+
+priv fn push_kv_b(mut b: std.bytes.Bytes, first: bool, k: str, v: bool) {
+    if !first { b.push_byte(44u8) }
+    push_json_str(mut b, k)
+    b.push_byte(58u8)
+    b.push_str(if v { "true" } else { "false" })
+}
+
+pub fn SubEngine.render_json(e: SubEngine) -> str {
+    let lines = e.active_lines()
+    let pal = e.theme.palette()
+    let prompt = e.whisper_prompt()
+    let remaining_ms: u64 = if e.visible && e.last_speech_ms > 0 && e.last_tick_ms >= e.last_speech_ms {
+        let elapsed = e.last_tick_ms - e.last_speech_ms
+        if elapsed < e.silence_timeout_ms { e.silence_timeout_ms - elapsed } else { 0 }
+    } else {
+        0
+    }
+
+    let b = std.bytes.Bytes.with_capacity(2048)
+    b.push_byte(123u8)
+    push_kv_s(mut b, true, "state", e.state.label())
+    push_kv_s(mut b, false, "stateSymbol", e.state.symbol())
+    push_kv_u(mut b, false, "stateId", e.state.to_u8().to_u64())
+    push_kv_b(mut b, false, "visible", e.visible && lines.len() > 0)
+    push_kv_u(mut b, false, "maxChars", e.max_chars)
+    push_kv_u(mut b, false, "maxLines", e.max_lines)
+    push_kv_u(mut b, false, "silenceTimeoutMs", e.silence_timeout_ms)
+    push_kv_u(mut b, false, "silenceRemainingMs", remaining_ms)
+    push_kv_s(mut b, false, "fontSize", e.font_size.label())
+    push_kv_u(mut b, false, "fontSizeId", e.font_size.to_u8().to_u64())
+    push_kv_u(mut b, false, "fontPt", e.font_size.pt())
+    push_kv_s(mut b, false, "position", e.position.label())
+    push_kv_u(mut b, false, "positionId", e.position.to_u8().to_u64())
+    push_kv_u(mut b, false, "themeId", e.theme.to_u8().to_u64())
+    push_kv_s(mut b, false, "themeName", pal.name)
+    push_kv_s(mut b, false, "bg", pal.bg)
+    push_kv_s(mut b, false, "fg", pal.fg)
+    push_kv_s(mut b, false, "dim", pal.dim)
+    push_kv_s(mut b, false, "border", pal.border)
+    push_kv_u(mut b, false, "chunkCount", e.chunk_count.to_u64())
+    push_kv_u(mut b, false, "glossaryCount", e.glossary.len())
+    push_kv_u(mut b, false, "scriptHintCount", e.script_hints.len())
+    push_kv_s(mut b, false, "lastChunk", e.last_raw_chunk)
+    push_kv_s(mut b, false, "whisperPrompt", prompt)
+
+    b.push_str(",\"lines\":[")
+    let i: u64 = 0
+    while i < lines.len() {
+        if i > 0 { b.push_byte(44u8) }
+        if lines.get_cloned(i) is .Some(ln) {
+            push_json_str(mut b, ln)
+        }
+        i += 1
+    }
+    b.push_str("],\"scriptHints\":[")
+    let j: u64 = 0
+    let hint_limit = if e.script_hints.len() < 24 { e.script_hints.len() } else { 24 }
+    while j < hint_limit {
+        if j > 0 { b.push_byte(44u8) }
+        if e.script_hints.get_cloned(j) is .Some(h) {
+            push_json_str(mut b, h.term)
+        }
+        j += 1
+    }
+    b.push_str("]}")
+    b.to_str() ?? "{}"
+}
+
+// --- Kompakte Binaer-Serialisierung fuer C-ABI / WASM State-Buffer ---
+
+priv fn put_u16_le(mut b: std.bytes.Bytes, v: u64) {
+    b.push_byte((v & 255).to_u8())
+    b.push_byte(((v >> 8) & 255).to_u8())
+}
+
+priv fn put_u32_le(mut b: std.bytes.Bytes, v: u32) {
+    b.push_byte((v & 255u32).to_u8())
+    b.push_byte(((v >> 8u32) & 255u32).to_u8())
+    b.push_byte(((v >> 16u32) & 255u32).to_u8())
+    b.push_byte(((v >> 24u32) & 255u32).to_u8())
+}
+
+priv fn put_u64_le(mut b: std.bytes.Bytes, v: u64) {
+    let i: u64 = 0
+    while i < 8 {
+        b.push_byte(((v >> (i * 8)) & 255).to_u8())
+        i += 1
+    }
+}
+
+priv fn put_str(mut b: std.bytes.Bytes, s: str) {
+    let bs = std.bytes.of_str(s)
+    let n = if bs.len() > 65535 { 65535 } else { bs.len() }
+    put_u16_le(mut b, n)
+    let i: u64 = 0
+    while i < n {
+        b.push_byte(bs[i])
+        i += 1
+    }
+}
+
+priv fn read_u16_le(buf: [u8], pos: u64) -> u64 fails { std.Malformed } {
+    if pos + 2 > buf.len() { fail std.Malformed { at: pos } }
+    buf[pos].to_u64() | (buf[pos + 1].to_u64() << 8)
+}
+
+priv fn read_u32_le(buf: [u8], pos: u64) -> u32 fails { std.Malformed } {
+    if pos + 4 > buf.len() { fail std.Malformed { at: pos } }
+    buf[pos].to_u32() |
+    (buf[pos + 1].to_u32() << 8u32) |
+    (buf[pos + 2].to_u32() << 16u32) |
+    (buf[pos + 3].to_u32() << 24u32)
+}
+
+priv fn read_u64_le(buf: [u8], pos: u64) -> u64 fails { std.Malformed } {
+    if pos + 8 > buf.len() { fail std.Malformed { at: pos } }
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < 8 {
+        v = v | (buf[pos + i].to_u64() << (i * 8))
+        i += 1
+    }
+    v
+}
+
+priv fn read_str_at(buf: [u8], pos: u64) -> (str, u64) fails { std.Malformed } {
+    let n = read_u16_le(buf, pos)?
+    let start = pos + 2
+    if start + n > buf.len() { fail std.Malformed { at: start } }
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        out.push_byte(buf[start + i])
+        i += 1
+    }
+    let s = out.to_str() ?? ""
+    (s, start + n)
+}
+
+pub fn pack_engine(e: SubEngine) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4096)
+    // Magic "KSBL" + Version 1
+    b.push_str("KSBL")
+    b.push_byte(1u8)
+    b.push_byte(e.state.to_u8())
+    b.push_byte(e.font_size.to_u8())
+    b.push_byte(e.position.to_u8())
+    b.push_byte(e.theme.to_u8())
+    b.push_byte(if e.visible { 1u8 } else { 0u8 })
+    put_u16_le(mut b, e.max_chars)
+    put_u16_le(mut b, e.max_lines)
+    put_u32_le(mut b, e.chunk_count)
+    put_u64_le(mut b, e.silence_timeout_ms)
+    put_u64_le(mut b, e.last_speech_ms)
+    put_u64_le(mut b, e.last_tick_ms)
+    put_str(mut b, e.rolling_text)
+    put_str(mut b, e.manual_text)
+    put_str(mut b, e.last_raw_chunk)
+
+    put_u16_le(mut b, e.glossary.len())
+    let gi: u64 = 0
+    while gi < e.glossary.len() {
+        if e.glossary.get_cloned(gi) is .Some(r) {
+            put_str(mut b, r.wrong_norm)
+            put_str(mut b, r.right)
+        }
+        gi += 1
+    }
+
+    put_u16_le(mut b, e.script_hints.len())
+    let hi: u64 = 0
+    while hi < e.script_hints.len() {
+        if e.script_hints.get_cloned(hi) is .Some(h) {
+            put_str(mut b, h.term)
+            put_str(mut b, h.norm)
+            b.push_byte(if h.is_ref { 1u8 } else { 0u8 })
+        }
+        hi += 1
+    }
+    b
+}
+
+pub fn unpack_engine(buf: [u8]) -> SubEngine fails { std.Malformed } {
+    if buf.len() < 42 {
+        fail std.Malformed { at: 0 }
+    }
+    if buf[0] != 75u8 || buf[1] != 83u8 || buf[2] != 66u8 || buf[3] != 76u8 || buf[4] != 1u8 {
+        fail std.Malformed { at: 0 }
+    }
+    let state = SubState.from_u8(buf[5])
+    let font_size = FontSize.from_u8(buf[6])
+    let position = BarPosition.from_u8(buf[7])
+    let theme = BeamerTheme.from_u8(buf[8])
+    let visible = buf[9] != 0u8
+    let max_chars = read_u16_le(buf, 10)?
+    let max_lines = read_u16_le(buf, 12)?
+    let chunk_count = read_u32_le(buf, 14)?
+    let silence_timeout_ms = read_u64_le(buf, 18)?
+    let last_speech_ms = read_u64_le(buf, 26)?
+    let last_tick_ms = read_u64_le(buf, 34)?
+
+    let pos: u64 = 42
+    let r1 = read_str_at(buf, pos)?
+    let rolling_text = r1.0
+    pos = r1.1
+
+    let r2 = read_str_at(buf, pos)?
+    let manual_text = r2.0
+    pos = r2.1
+
+    let r3 = read_str_at(buf, pos)?
+    let last_raw_chunk = r3.0
+    pos = r3.1
+
+    let g_count = read_u16_le(buf, pos)?
+    pos += 2
+    let glossary: Vec<GlossaryRule> = []
+    let gi: u64 = 0
+    while gi < g_count {
+        let rw = read_str_at(buf, pos)?
+        pos = rw.1
+        let rr = read_str_at(buf, pos)?
+        pos = rr.1
+        glossary.push(GlossaryRule { wrong_norm: rw.0, right: rr.0 })
+        gi += 1
+    }
+
+    let h_count = read_u16_le(buf, pos)?
+    pos += 2
+    let script_hints: Vec<ScriptHint> = []
+    let hi: u64 = 0
+    while hi < h_count {
+        let rt = read_str_at(buf, pos)?
+        pos = rt.1
+        let rn = read_str_at(buf, pos)?
+        pos = rn.1
+        if pos >= buf.len() { fail std.Malformed { at: pos } }
+        let is_ref = buf[pos] != 0u8
+        pos += 1
+        script_hints.push(ScriptHint { term: rt.0, norm: rn.0, is_ref })
+        hi += 1
+    }
+
+    SubEngine {
+        state,
+        max_chars,
+        max_lines,
+        silence_timeout_ms,
+        font_size,
+        position,
+        theme,
+        visible,
+        last_speech_ms,
+        last_tick_ms,
+        chunk_count,
+        rolling_text,
+        manual_text,
+        last_raw_chunk,
+        glossary,
+        script_hints,
+    }
+}

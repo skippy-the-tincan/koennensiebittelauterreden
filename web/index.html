@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Können Sie bitte lauter reden (Beamer-Vorschau)</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="brand">KÖNNEN SIE BITTE LAUTER REDEN // BLOOD WASM</div>
+      <div id="statusBadge" class="status-badge">[PAUSE] STANDBY</div>
+    </header>
+
+    <section class="beamer-stage" id="beamerStage">
+      <div class="keynote-slide" id="keynoteSlide">
+        <div class="slide-ref">EPHE SER 6,10</div>
+        <div class="slide-verse">„Zuletzt: Seid stark in dem Herrn<br>und in der Macht seiner Stärke.“</div>
+        <div class="slide-sub">Keynote-Vollbild-Simulation (Kirchen-Beamer)</div>
+      </div>
+
+      <div id="overlayBar" class="overlay-bar bottom hidden">
+        <div id="overlayText" class="overlay-text"></div>
+      </div>
+    </section>
+
+    <section class="controls" id="controlsPanel">
+      <div class="row">
+        <button id="btnPredigtToggle" class="btn primary">Predigt: LIVE einschalten</button>
+        <button id="btnStumm" class="btn">[STUMM]</button>
+        <button id="btnClear" class="btn">[--] Leeren</button>
+        <button id="btnSimSermon" class="btn">Demo-Predigt abspielen</button>
+      </div>
+
+      <div class="row grid-controls">
+        <label>Zeilenbreite
+          <input id="inWidth" type="number" min="32" max="70" value="52">
+        </label>
+        <label>Zeilen
+          <select id="selLines">
+            <option value="2" selected>2 Zeilen</option>
+            <option value="3">3 Zeilen</option>
+          </select>
+        </label>
+        <label>Schriftgröße
+          <select id="selFont">
+            <option value="0">Klein (32pt)</option>
+            <option value="1">Mittel (44pt)</option>
+            <option value="2" selected>Groß (56pt)</option>
+            <option value="3">Sehr groß (68pt)</option>
+          </select>
+        </label>
+        <label>Position
+          <select id="selPos">
+            <option value="0" selected>Unten</option>
+            <option value="1">Oben</option>
+          </select>
+        </label>
+        <label>Kontrast-Theme
+          <select id="selTheme">
+            <option value="0" selected>Beamer Weiß/Schwarz</option>
+            <option value="1">Beamer Gelb/Schwarz</option>
+            <option value="2">Mono Blau</option>
+            <option value="3">Mono Grün</option>
+            <option value="4">Mono Rot</option>
+          </select>
+        </label>
+        <label>Stille-Ausblenden
+          <select id="selSilence">
+            <option value="6000">6 s</option>
+            <option value="8000" selected>8 s</option>
+            <option value="10000">10 s</option>
+            <option value="15000">15 s</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row">
+        <input id="inChunk" class="grow" type="text" placeholder="Live-Text oder Test-Chunk senden (z. B. [Musik] Willkommen in neckar westheim)...">
+        <button id="btnSendChunk" class="btn">Chunk senden</button>
+        <button id="btnSendManual" class="btn">Manuell einblenden</button>
+      </div>
+
+      <div class="row two-col">
+        <div class="card">
+          <div class="card-title">Vorab-Predigtskript (.txt / .md)</div>
+          <input id="fileScript" type="file" accept=".txt,.md,text/plain,text/markdown">
+          <textarea id="txtScript" rows="3" placeholder="Predigtskript hier einfügen oder Datei wählen..."></textarea>
+          <button id="btnApplyScript" class="btn">Schlüsselbegriffe extrahieren</button>
+          <div id="promptOut" class="mono-out">Whisper-Prompt: Standard</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Kirchen-Wörterbuch (falsch=richtig)</div>
+          <div class="row">
+            <input id="inGlossary" class="grow" type="text" placeholder="z. B. neckar westheim=Neckarwestheim">
+            <button id="btnAddGlossary" class="btn">Regel laden</button>
+          </div>
+          <div id="metaOut" class="mono-out">Standby: Overlay ausgeblendet für Lieder und Gesang.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

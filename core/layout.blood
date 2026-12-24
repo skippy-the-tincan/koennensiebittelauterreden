@@ -1,0 +1,367 @@
+namespace ksblr_core
+
+// UTF-8-sichere Hilfsfunktionen fuer deutsche Umlaute (ae/oe/ue/ss),
+// Whisper-Artefakt-Bereinigung und ruhigen, flackerfreien Live-Zeilenumbruch.
+
+pub fn utf8_char_count(s: str) -> u64 {
+    let bs = std.bytes.of_str(s)
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        // UTF-8 Fortsetzungsbytes haben die oberen zwei Bits 10xxxxxx (0x80..0xBF)
+        if (b & 192u8) != 128u8 {
+            count += 1
+        }
+        i += 1
+    }
+    count
+}
+
+// Wandelt einen UTF-8-Text in normalisierte Kleinbuchstaben um (inkl. deutsche Umlaute -> ae/oe/ue/ss fuer Abgleich).
+pub fn normalize_de_key(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bs.len() + 8)
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+            i += 1
+        } else if b == 195u8 && i + 1 < bs.len() {
+            let b2 = bs[i + 1]
+            // Ä (0x84) / ä (0xA4) -> ae
+            if b2 == 132u8 || b2 == 164u8 {
+                out.push_str("ae")
+            // Ö (0x96) / ö (0xB6) -> oe
+            } else if b2 == 150u8 || b2 == 182u8 {
+                out.push_str("oe")
+            // Ü (0x9C) / ü (0xBC) -> ue
+            } else if b2 == 156u8 || b2 == 188u8 {
+                out.push_str("ue")
+            // ß (0x9F) -> ss
+            } else if b2 == 159u8 {
+                out.push_str("ss")
+            } else {
+                out.push_byte(b)
+                out.push_byte(b2)
+            }
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+// Kleinschreibung mit Erhalt der deutschen Umlaute (fuer exakten Abgleich).
+pub fn to_lower_de(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+            i += 1
+        } else if b == 195u8 && i + 1 < bs.len() {
+            let b2 = bs[i + 1]
+            if b2 == 132u8 {
+                out.push_byte(195u8)
+                out.push_byte(164u8)
+            } else if b2 == 150u8 {
+                out.push_byte(195u8)
+                out.push_byte(182u8)
+            } else if b2 == 156u8 {
+                out.push_byte(195u8)
+                out.push_byte(188u8)
+            } else {
+                out.push_byte(b)
+                out.push_byte(b2)
+            }
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn is_ascii_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+pub fn is_word_punct(b: u8) -> bool {
+    b == 46u8 || b == 44u8 || b == 59u8 || b == 58u8 || b == 33u8 || b == 63u8 ||
+    b == 34u8 || b == 39u8 || b == 40u8 || b == 41u8 || b == 91u8 || b == 93u8 ||
+    b == 45u8 || b == 47u8
+}
+
+pub fn trim_spaces(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let start: u64 = 0
+    while start < bs.len() && is_ascii_space(bs[start]) {
+        start += 1
+    }
+    let end = bs.len()
+    while end > start && is_ascii_space(bs[end - 1]) {
+        end -= 1
+    }
+    if start >= end {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(end - start)
+    let i = start
+    while i < end {
+        out.push_byte(bs[i])
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+pub fn collapse_spaces(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let prev_space = true
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if is_ascii_space(b) {
+            if !prev_space {
+                out.push_byte(32u8)
+                prev_space = true
+            }
+        } else {
+            out.push_byte(b)
+            prev_space = false
+        }
+        i += 1
+    }
+    trim_spaces(out.to_str() ?? "")
+}
+
+pub fn contains_substring(haystack: str, needle: str) -> bool {
+    let h = std.bytes.of_str(haystack)
+    let n = std.bytes.of_str(needle)
+    if n.len() == 0 {
+        return true
+    }
+    if n.len() > h.len() {
+        return false
+    }
+    let limit = h.len() - n.len()
+    let i: u64 = 0
+    while i <= limit {
+        let j: u64 = 0
+        let ok = true
+        while j < n.len() {
+            if h[i + j] != n[j] {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn split_words(s: str) -> Vec<str> {
+    let bs = std.bytes.of_str(s)
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < bs.len() {
+        while i < bs.len() && is_ascii_space(bs[i]) {
+            i += 1
+        }
+        if i >= bs.len() {
+            break
+        }
+        let cur = std.bytes.Bytes.with_capacity(24)
+        while i < bs.len() && !is_ascii_space(bs[i]) {
+            cur.push_byte(bs[i])
+            i += 1
+        }
+        let w = cur.to_str() ?? ""
+        if !w.is_empty() {
+            words.push(move w)
+        }
+    }
+    words
+}
+
+// Entfernt typische Whisper-Klammer-Artefakte wie [Musik], [BLANK_AUDIO], (Stille), (Applaus).
+priv fn strip_bracketed_artifacts(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b == 91u8 || b == 40u8 {
+            let close: u8 = if b == 91u8 { 93u8 } else { 41u8 }
+            let j = i + 1
+            while j < bs.len() && bs[j] != close {
+                j += 1
+            }
+            if j < bs.len() {
+                let inner_b = std.bytes.Bytes.with_capacity(j - i)
+                let k = i + 1
+                while k < j {
+                    inner_b.push_byte(bs[k])
+                    k += 1
+                }
+                let inner = normalize_de_key(trim_spaces(inner_b.to_str() ?? ""))
+                let drop = inner.is_empty() ||
+                    contains_substring(inner, "musik") ||
+                    contains_substring(inner, "music") ||
+                    contains_substring(inner, "stille") ||
+                    contains_substring(inner, "silence") ||
+                    contains_substring(inner, "blank_audio") ||
+                    contains_substring(inner, "inaudible") ||
+                    contains_substring(inner, "applaus") ||
+                    contains_substring(inner, "applause") ||
+                    contains_substring(inner, "lachen") ||
+                    contains_substring(inner, "husten") ||
+                    contains_substring(inner, "geraeusch") ||
+                    contains_substring(inner, "rauschen") ||
+                    contains_substring(inner, "singt") ||
+                    contains_substring(inner, "orgel") ||
+                    contains_substring(inner, "gesang") ||
+                    contains_substring(inner, "chor")
+                if drop {
+                    out.push_byte(32u8)
+                    i = j + 1
+                    continue
+                }
+            }
+        }
+        out.push_byte(b)
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+// Entfernt bekannte deutsche Whisper-Halluzinationen (z. B. Amara.org, YouTube-Abspaenne).
+pub fn is_whisper_hallucination(s: str) -> bool {
+    let low = normalize_de_key(collapse_spaces(s))
+    if low.is_empty() {
+        return true
+    }
+    if contains_substring(low, "amara.org") ||
+       contains_substring(low, "untertitel der amara") ||
+       contains_substring(low, "vielen dank fuers zuschauen") ||
+       contains_substring(low, "vielen dank fuer's zuschauen") ||
+       contains_substring(low, "vielen dank fuer das zuschauen") ||
+       contains_substring(low, "danke fuers zuschauen") ||
+       contains_substring(low, "danke fuer's zuschauen") ||
+       contains_substring(low, "bis zum naechsten mal") ||
+       contains_substring(low, "abonniert den kanal") ||
+       contains_substring(low, "copyright wdr") ||
+       contains_substring(low, "copyright swr") ||
+       contains_substring(low, "untertitel im auftrag") {
+        return true
+    }
+    // Reine Punkt- oder Strich-Artefakte ("...", "---")
+    let bs = std.bytes.of_str(low)
+    let has_alnum = false
+    let i: u64 = 0
+    while i < bs.len() {
+        let c = bs[i]
+        if (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8) {
+            has_alnum = true
+            break
+        }
+        i += 1
+    }
+    !has_alnum
+}
+
+priv fn strip_music_notes(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        // UTF-8 ♪ (E2 99 AA) oder ♫ (E2 99 AB)
+        if bs[i] == 226u8 && i + 2 < bs.len() && bs[i + 1] == 153u8 && (bs[i + 2] == 170u8 || bs[i + 2] == 171u8) {
+            out.push_byte(32u8)
+            i += 3
+        } else {
+            out.push_byte(bs[i])
+            i += 1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn clean_whisper_chunk(raw: str) -> str {
+    let no_notes = strip_music_notes(raw)
+    let no_brackets = strip_bracketed_artifacts(no_notes)
+    let cleaned = collapse_spaces(no_brackets)
+    if is_whisper_hallucination(cleaned) {
+        return ""
+    }
+    cleaned
+}
+
+// Ruhiger, wortgenauer Zeilenumbruch fuer Beamer-Untertitel.
+// Schneidet niemals mitten im Wort (ausser ein Einzelwort ist laenger als max_chars),
+// und liefert maximal max_lines (2 oder 3) sichtbare Zeilen am Textende.
+pub fn wrap_lines(text: str, max_chars: u64, max_lines: u64) -> Vec<str> {
+    let width = if max_chars < 24 { 24 } else if max_chars > 80 { 80 } else { max_chars }
+    let line_limit = if max_lines < 1 { 1 } else if max_lines > 4 { 4 } else { max_lines }
+
+    let words = split_words(text)
+    if words.len() == 0 {
+        return []
+    }
+
+    let all_lines: Vec<str> = []
+    let current = std.bytes.Bytes.with_capacity(width + 16)
+    let current_chars: u64 = 0
+
+    let i: u64 = 0
+    while i < words.len() {
+        if words.get_cloned(i) is .Some(w) {
+            let wlen = utf8_char_count(w)
+            if current_chars == 0 {
+                current.push_str(w)
+                current_chars = wlen
+            } else if current_chars + 1 + wlen <= width {
+                current.push_byte(32u8)
+                current.push_str(w)
+                current_chars = current_chars + 1 + wlen
+            } else {
+                let finished = current.to_str() ?? ""
+                all_lines.push(move finished)
+                current.clear()
+                current.push_str(w)
+                current_chars = wlen
+            }
+        }
+        i += 1
+    }
+    if current_chars > 0 {
+        let last = current.to_str() ?? ""
+        all_lines.push(move last)
+    }
+
+    // Nur die letzten max_lines Zeilen zurueckgeben (ruhiges Nachschieben am unteren/oberen Rand)
+    if all_lines.len() <= line_limit {
+        return all_lines
+    }
+    let out: Vec<str> = []
+    let start = all_lines.len() - line_limit
+    let k = start
+    while k < all_lines.len() {
+        if all_lines.get_cloned(k) is .Some(ln) {
+            out.push(move ln)
+        }
+        k += 1
+    }
+    out
+}
