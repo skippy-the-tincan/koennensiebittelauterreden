@@ -1,0 +1,325 @@
+namespace ksblr_core
+
+// Vorab-Predigtskript-Analyse (.txt / .md):
+// 1) Extrahiert Schluesselbegriffe (Eigennamen, Ortsnamen, Bibelstellen, Fachbegriffe)
+// 2) Erzeugt einen kompakten Whisper-Initial-Prompt (--prompt)
+// 3) Fuehrt Live-Nachkorrektur per Levenshtein-Distanz auf erkannten Whisper-Woertern aus.
+
+pub struct ScriptHint {
+    pub term: str
+    pub norm: str
+    pub is_ref: bool
+}
+
+priv fn is_upper_start(s: str) -> bool {
+    let bs = std.bytes.of_str(s)
+    if bs.len() == 0 {
+        return false
+    }
+    let b = bs[0]
+    if b >= 65u8 && b <= 90u8 {
+        return true
+    }
+    // Deutsche Grossumlaute Ä (C3 84), Ö (C3 96), Ü (C3 9C)
+    if b == 195u8 && bs.len() >= 2 {
+        let b2 = bs[1]
+        if b2 == 132u8 || b2 == 150u8 || b2 == 156u8 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn has_digit(s: str) -> bool {
+    let bs = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] >= 48u8 && bs[i] <= 57u8 {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn is_bible_book_norm(n: str) -> bool {
+    n == "epheser" || n == "lukas" || n == "matthaeus" || n == "markus" ||
+    n == "johannes" || n == "psalm" || n == "psalmen" || n == "roemer" ||
+    n == "korinther" || n == "galater" || n == "philipper" || n == "kolosser" ||
+    n == "thessalonicher" || n == "timotheus" || n == "hebraeer" || n == "jakobus" ||
+    n == "petrus" || n == "offenbarung" || n == "jesaja" || n == "jeremia" ||
+    n == "mose" || n == "genesis" || n == "exodus" || n == "apostelgeschichte" ||
+    n == "sprueche" || n == "prediger" || n == "hiob" || n == "daniel" ||
+    n == "jona" || n == "micha" || n == "sacharia" || n == "maleachi"
+}
+
+priv fn is_german_stopword_norm(n: str) -> bool {
+    n == "der" || n == "die" || n == "das" || n == "den" || n == "dem" || n == "des" ||
+    n == "ein" || n == "eine" || n == "einer" || n == "einem" || n == "einen" || n == "eines" ||
+    n == "und" || n == "oder" || n == "aber" || n == "denn" || n == "weil" || n == "dass" ||
+    n == "wenn" || n == "als" || n == "wie" || n == "auch" || n == "noch" || n == "schon" ||
+    n == "nicht" || n == "kein" || n == "keine" || n == "keinen" || n == "keinem" ||
+    n == "ich" || n == "du" || n == "er" || n == "sie" || n == "es" || n == "wir" || n == "ihr" ||
+    n == "man" || n == "uns" || n == "euch" || n == "ihnen" || n == "sich" ||
+    n == "mein" || n == "meine" || n == "dein" || n == "deine" || n == "sein" || n == "seine" ||
+    n == "unser" || n == "unsere" || n == "unserer" || n == "unserem" || n == "euer" || n == "eure" ||
+    n == "dies" || n == "diese" || n == "dieser" || n == "dieses" || n == "diesem" || n == "diesen" ||
+    n == "hier" || n == "dort" || n == "dann" || n == "heute" || n == "jetzt" || n == "immer" ||
+    n == "sehr" || n == "mehr" || n == "ganz" || n == "alle" || n == "alles" || n == "viele" ||
+    n == "jeder" || n == "jede" || n == "jedes" || n == "etwas" || n == "nichts" ||
+    n == "mit" || n == "fuer" || n == "von" || n == "aus" || n == "auf" || n == "nach" ||
+    n == "ueber" || n == "unter" || n == "durch" || n == "gegen" || n == "ohne" || n == "bei" ||
+    n == "vor" || n == "hinter" || n == "neben" || n == "zwischen" || n == "seit" || n == "bis" ||
+    n == "warum" || n == "woher" || n == "wohin" || n == "welche" || n == "welcher" || n == "welches" ||
+    n == "liebe" || n == "lieber" || n == "guten" || n == "morgen" || n == "abend" ||
+    n == "bitte" || n == "danke" || n == "vielleicht" || n == "eigentlich" || n == "natuerlich" ||
+    n == "deshalb" || n == "darum" || n == "trotzdem" || n == "jedoch" || n == "sondern" ||
+    n == "waehrend" || n == "bevor" || n == "nachdem" || n == "sobald" || n == "solange" ||
+    n == "sagt" || n == "sagte" || n == "haben" || n == "hatte" || n == "werden" || n == "wurde" ||
+    n == "koennen" || n == "muessen" || n == "wollen" || n == "sollen" || n == "duerfen"
+}
+
+priv fn strip_markdown_markup(raw: str) -> str {
+    let bs = std.bytes.of_str(raw)
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        // Entferne Markdown-Steuerzeichen #, *, _, `, >, |
+        if b == 35u8 || b == 42u8 || b == 95u8 || b == 96u8 || b == 62u8 || b == 124u8 {
+            out.push_byte(32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+priv fn push_unique_hint(mut hints: Vec<ScriptHint>, term: str, is_ref: bool) {
+    if hints.len() >= 64 {
+        return
+    }
+    let clean = trim_spaces(term)
+    if clean.is_empty() {
+        return
+    }
+    let norm = normalize_de_key(clean)
+    if norm.len() < 4 {
+        return
+    }
+    let i: u64 = 0
+    while i < hints.len() {
+        if hints.get_cloned(i) is .Some(h) {
+            if h.norm == norm {
+                return
+            }
+        }
+        i += 1
+    }
+    hints.push(ScriptHint { term: clean, norm, is_ref })
+}
+
+// Extrahiert Schluesselbegriffe und Bibelstellen aus einem Predigt- oder Ablaufskript (.txt / .md).
+pub fn extract_script_hints(script_text: str) -> Vec<ScriptHint> {
+    let cleaned = strip_markdown_markup(script_text)
+    let words = split_words(cleaned)
+    let hints: Vec<ScriptHint> = []
+
+    let i: u64 = 0
+    while i < words.len() {
+        if words.get_cloned(i) is .Some(w) {
+            let tok = split_token_punct(w)
+            let core = tok.core
+            let norm = normalize_de_key(core)
+
+            // 1. Bibelstelle erkennen, z. B. "Epheser 6,10" oder "Lukas 2,1-14" oder "Psalm 23"
+            if is_bible_book_norm(norm) && i + 1 < words.len() {
+                if words.get_cloned(i + 1) is .Some(next_w) {
+                    let next_tok = split_token_punct(next_w)
+                    if !next_tok.core.is_empty() && has_digit(next_tok.core) {
+                        let ref_b = std.bytes.Bytes.with_capacity(core.len() + next_tok.core.len() + 2)
+                        ref_b.push_str(core)
+                        ref_b.push_byte(32u8)
+                        ref_b.push_str(next_tok.core)
+                        push_unique_hint(mut hints, ref_b.to_str() ?? "", true)
+                        // Buchname zusaetzlich als Einzelbegriff fuer Live-Abgleich
+                        push_unique_hint(mut hints, core, false)
+                        i += 2
+                        continue
+                    }
+                }
+            }
+
+            // 2. Grossgeschriebene Eigennamen, Ortsnamen, Fachbegriffe (>= 5 Zeichen, keine Stoppwoerter)
+            let clen = utf8_char_count(core)
+            if !norm.is_empty() && !is_german_stopword_norm(norm) {
+                if is_upper_start(core) && clen >= 5 {
+                    push_unique_hint(mut hints, core, false)
+                } else if clen >= 11 {
+                    // Lange ungewoehnliche Fachbegriffe auch kleingeschrieben uebernehmen
+                    push_unique_hint(mut hints, core, false)
+                }
+            }
+        }
+        i += 1
+    }
+    hints
+}
+
+// Erzeugt einen kompakten Whisper-Initial-Prompt (max. ~220 Zeichen) fuer whisper-stream --prompt.
+pub fn build_whisper_prompt(hints: Vec<ScriptHint>, max_bytes: u64) -> str {
+    let limit = if max_bytes < 64 { 64 } else if max_bytes > 360 { 360 } else { max_bytes }
+    let out = std.bytes.Bytes.with_capacity(limit + 16)
+    out.push_str("Gottesdienst, Predigt, Neckarwestheim.")
+    if hints.len() == 0 {
+        return out.to_str() ?? "Gottesdienst, Predigt, Neckarwestheim."
+    }
+    out.push_str(" Begriffe: ")
+    let added: u64 = 0
+    // Zuerst Bibelstellen priorisieren
+    let i: u64 = 0
+    while i < hints.len() {
+        if hints.get_cloned(i) is .Some(h) {
+            if h.is_ref {
+                let extra = h.term.len() + if added > 0 { 2 } else { 0 }
+                if out.len() + extra <= limit {
+                    if added > 0 { out.push_str(", ") }
+                    out.push_str(h.term)
+                    added += 1
+                }
+            }
+        }
+        i += 1
+    }
+    // Danach Eigennamen und Fachbegriffe
+    let j: u64 = 0
+    while j < hints.len() {
+        if hints.get_cloned(j) is .Some(h) {
+            if !h.is_ref {
+                let extra = h.term.len() + if added > 0 { 2 } else { 0 }
+                if out.len() + extra <= limit {
+                    if added > 0 { out.push_str(", ") }
+                    out.push_str(h.term)
+                    added += 1
+                }
+            }
+        }
+        j += 1
+    }
+    out.to_str() ?? "Gottesdienst, Predigt, Neckarwestheim."
+}
+
+// Levenshtein-Distanz auf normalisierten ASCII-Strings (schnell, geringer Speicherbedarf).
+pub fn levenshtein_ascii(a: str, b: str) -> u64 {
+    let sa = std.bytes.of_str(a)
+    let sb = std.bytes.of_str(b)
+    let m = sa.len()
+    let n = sb.len()
+    if m == 0 { return n }
+    if n == 0 { return m }
+
+    // Schneller Groessen-Abbruch
+    let diff = if m > n { m - n } else { n - m }
+    if diff > 3 {
+        return diff
+    }
+
+    let prev = Vec.with_capacity<u64>(n + 1)
+    let curr = Vec.with_capacity<u64>(n + 1)
+    let j: u64 = 0
+    while j <= n {
+        prev.push(j)
+        curr.push(0)
+        j += 1
+    }
+
+    let i: u64 = 1
+    while i <= m {
+        curr[0] = i
+        let jj: u64 = 1
+        while jj <= n {
+            let cost: u64 = if sa[i - 1] == sb[jj - 1] { 0 } else { 1 }
+            let del = prev[jj] + 1
+            let ins = curr[jj - 1] + 1
+            let sub = prev[jj - 1] + cost
+            let best = if del < ins { del } else { ins }
+            curr[jj] = if sub < best { sub } else { best }
+            jj += 1
+        }
+        let k: u64 = 0
+        while k <= n {
+            prev[k] = curr[k]
+            k += 1
+        }
+        i += 1
+    }
+    prev[n]
+}
+
+// Live-Nachkorrektur: zieht knappe Whisper-Verhoerer auf die exakte Schreibweise aus dem Predigtskript.
+// Regeln:
+// - Exakter normalisierter Treffer -> sofort uebernehmen
+// - Woerter mit 5..8 Zeichen -> max. Levenshtein-Distanz 1 (gleicher Anfangsbuchstabe fuer hohe Praezision)
+// - Woerter mit >= 9 Zeichen -> max. Levenshtein-Distanz 2
+pub fn apply_script_hints(text: str, hints: Vec<ScriptHint>) -> str {
+    if hints.len() == 0 {
+        return text.clone()
+    }
+    let words = split_words(text)
+    if words.len() == 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(text.len() + 32)
+    let i: u64 = 0
+    while i < words.len() {
+        if i > 0 {
+            out.push_byte(32u8)
+        }
+        if words.get_cloned(i) is .Some(w) {
+            let tok = split_token_punct(w)
+            let norm = normalize_de_key(tok.core)
+            if norm.len() < 5 || is_german_stopword_norm(norm) {
+                out.push_str(w)
+            } else {
+                let best_term = ""
+                let best_dist: u64 = 99
+                let max_allowed: u64 = if norm.len() >= 9 { 2 } else { 1 }
+                let nbs = std.bytes.of_str(norm)
+
+                let h_idx: u64 = 0
+                while h_idx < hints.len() {
+                    if hints.get_cloned(h_idx) is .Some(h) {
+                        if !h.is_ref && h.norm.len() >= 5 {
+                            if h.norm == norm {
+                                best_term = h.term
+                                best_dist = 0
+                                break
+                            }
+                            let hbs = std.bytes.of_str(h.norm)
+                            let same_first = nbs[0] == hbs[0]
+                            if same_first || norm.len() >= 10 {
+                                let d = levenshtein_ascii(norm, h.norm)
+                                if d <= max_allowed && d < best_dist {
+                                    best_dist = d
+                                    best_term = h.term
+                                }
+                            }
+                        }
+                    }
+                    h_idx += 1
+                }
+
+                if !best_term.is_empty() {
+                    out.push_str(tok.prefix)
+                    out.push_str(best_term)
+                    out.push_str(tok.suffix)
+                } else {
+                    out.push_str(w)
+                }
+            }
+        }
+        i += 1
+    }
+    out.to_str() ?? text
+}

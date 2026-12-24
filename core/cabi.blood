@@ -1,0 +1,125 @@
+namespace ksblr_core
+
+priv fn write_slice(mut dst: [u8], src: [u8]) -> u32 {
+    if src.len() > dst.len() {
+        return 0u32
+    }
+    let i: u64 = 0
+    while i < src.len() {
+        dst[i] = src[i]
+        i += 1
+    }
+    src.len().to_u32()
+}
+
+priv fn save_state(mut state_buf: [u8], e: SubEngine) -> u32 {
+    let packed = pack_engine(e)
+    write_slice(mut state_buf, packed.view_of())
+}
+
+@export("sub_version")
+pub fn sub_version() -> u32 {
+    1u32
+}
+
+@export("sub_init")
+pub fn sub_init(mut state_buf: [u8]) -> u32 {
+    let e = SubEngine.new()
+    save_state(mut state_buf, e)
+}
+
+@export("sub_push_chunk")
+pub fn sub_push_chunk(mut state_buf: [u8], chunk_utf8: [u8], now_ms: u64) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let chunk = try { std.text.from_utf8_slice(chunk_utf8)? } catch { std.Malformed { .. } => return 0u32 }
+    let _accepted = e.push_chunk(chunk, now_ms)
+    save_state(mut state_buf, e)
+}
+
+@export("sub_push_manual")
+pub fn sub_push_manual(mut state_buf: [u8], text_utf8: [u8], now_ms: u64) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let text = try { std.text.from_utf8_slice(text_utf8)? } catch { std.Malformed { .. } => return 0u32 }
+    let _accepted = e.push_manual(text, now_ms)
+    save_state(mut state_buf, e)
+}
+
+@export("sub_tick_ms")
+pub fn sub_tick_ms(mut state_buf: [u8], now_ms: u64) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let _changed = e.tick_ms(now_ms)
+    save_state(mut state_buf, e)
+}
+
+@export("sub_set_state")
+pub fn sub_set_state(mut state_buf: [u8], state_id: u32, now_ms: u64) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    e.set_state(SubState.from_u8((state_id & 255u32).to_u8()), now_ms)
+    save_state(mut state_buf, e)
+}
+
+@export("sub_set_layout")
+pub fn sub_set_layout(
+    mut state_buf: [u8],
+    max_chars: u32,
+    max_lines: u32,
+    silence_timeout_ms: u32,
+    font_size_id: u32,
+    position_id: u32,
+    theme_id: u32
+) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    e.set_layout(
+        max_chars.to_u64(),
+        max_lines.to_u64(),
+        silence_timeout_ms.to_u64(),
+        FontSize.from_u8((font_size_id & 255u32).to_u8()),
+        BarPosition.from_u8((position_id & 255u32).to_u8()),
+        BeamerTheme.from_u8((theme_id & 255u32).to_u8())
+    )
+    save_state(mut state_buf, e)
+}
+
+@export("sub_clear")
+pub fn sub_clear(mut state_buf: [u8], now_ms: u64) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    e.clear(now_ms)
+    save_state(mut state_buf, e)
+}
+
+@export("sub_load_glossary_line")
+pub fn sub_load_glossary_line(mut state_buf: [u8], line_utf8: [u8]) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let line = try { std.text.from_utf8_slice(line_utf8)? } catch { std.Malformed { .. } => return 0u32 }
+    let _ok = e.load_glossary_line(line)
+    save_state(mut state_buf, e)
+}
+
+@export("sub_load_script")
+pub fn sub_load_script(mut state_buf: [u8], script_utf8: [u8]) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let script = try { std.text.from_utf8_slice(script_utf8)? } catch { std.Malformed { .. } => return 0u32 }
+    let _cnt = e.load_script(script)
+    save_state(mut state_buf, e)
+}
+
+@export("sub_build_whisper_prompt")
+pub fn sub_build_whisper_prompt(state_buf: [u8], mut out_prompt: [u8]) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let prompt = e.whisper_prompt()
+    write_slice(mut out_prompt, std.bytes.of_str(prompt))
+}
+
+@export("sub_render_json")
+pub fn sub_render_json(state_buf: [u8], mut out_json: [u8]) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let json = e.render_json()
+    write_slice(mut out_json, std.bytes.of_str(json))
+}
+
+@export("sub_get_lines")
+pub fn sub_get_lines(state_buf: [u8], mut out_lines: [u8]) -> u32 {
+    let e = try { unpack_engine(state_buf)? } catch { std.Malformed { .. } => return 0u32 }
+    let text = e.lines_text()
+    write_slice(mut out_lines, std.bytes.of_str(text))
+}

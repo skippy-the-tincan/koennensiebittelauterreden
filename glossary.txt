@@ -1,0 +1,12 @@
+# Kirchen- und Bibel-Woerterbuch fuer koennensiebittelauterreden
+# Format: falsch=richtig (eine Regel pro Zeile, Gross-/Kleinschreibung egal)
+neckar westheim=Neckarwestheim
+neckarwesthain=Neckarwestheim
+gregorius kirche=Gregoriuskirche
+kürie=Kyrie
+efeser=Epheser
+abendmal=Abendmahl
+fuerbitte=Fürbitte
+matthaeus=Matthäus
+roemer=Römer
+elkw=ELKW

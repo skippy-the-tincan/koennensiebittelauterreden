@@ -1,0 +1,19 @@
+# Blood Build- und Test-Caches
+.blood/
+**/.blood/
+
+# Lokale Binaer-Artefakte (werden lokal pro Plattform gebaut)
+releases/*.so
+releases/*.a
+releases/*.wasm
+releases/*.tar.gz
+releases/ksblr-cli-*
+releases/*.app/
+web/*.wasm
+
+# macOS / Editor / Temp
+.DS_Store
+*.swp
+*.tmp
+models/
+*.bin

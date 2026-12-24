@@ -1,0 +1,8 @@
+Package {
+    name: "ksblr_cli"
+    version: "0.1.0"
+    entry: "ksblr_cli.main"
+    deps: [
+        Dep { name: "ksblr_core", source: .Workspace, allow_ffi: true }
+    ]
+}

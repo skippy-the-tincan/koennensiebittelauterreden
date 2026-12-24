@@ -1,0 +1,160 @@
+namespace ksblr_cli
+
+// Lokales Blood-CLI fuer koennensiebittelauterreden:
+// - Liest Textzeilen von stdin (z. B. Pipe aus whisper-stream oder Testdatei)
+// - Laedt optional --script <predigt.md> und --glossary <glossary.txt>
+// - Optionen: --width <42..64>, --lines <2|3>, --json, --print-prompt
+
+priv fn split_lines(raw: str) -> Vec<str> {
+    let bs = std.bytes.of_str(raw)
+    let lines: Vec<str> = []
+    let cur = std.bytes.Bytes.with_capacity(128)
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b == 10u8 {
+            let s = cur.to_str() ?? ""
+            lines.push(move s)
+            cur.clear()
+        } else if b != 13u8 {
+            cur.push_byte(b)
+        }
+        i += 1
+    }
+    if cur.len() > 0 {
+        let last = cur.to_str() ?? ""
+        lines.push(move last)
+    }
+    lines
+}
+
+priv fn write_line_stdout(line: str) needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.with_capacity(line.len() + 2)
+    out.push_str(line)
+    out.push_byte(10u8)
+    let _ok = try {
+        std.sys.Stdio.write_out_or_broken_pipe(out.view_of())?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn run_cli() -> u8 needs { std.sys.Host } {
+    let args = std.os.args()
+    let script_path = ""
+    let glossary_path = ""
+    let width: u64 = 52
+    let max_lines: u64 = 2
+    let as_json = false
+    let print_prompt = false
+
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--script" && i + 1 < args.len() {
+            script_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--glossary" && i + 1 < args.len() {
+            glossary_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--width" && i + 1 < args.len() {
+            let parsed = try { std.num.parse_u64(args[i + 1])? } catch { std.Malformed { .. } => 52, std.Overflow { .. } => 52 }
+            width = parsed
+            i += 2
+        } else if a == "--lines" && i + 1 < args.len() {
+            let parsed = try { std.num.parse_u64(args[i + 1])? } catch { std.Malformed { .. } => 2, std.Overflow { .. } => 2 }
+            max_lines = parsed
+            i += 2
+        } else if a == "--json" {
+            as_json = true
+            i += 1
+        } else if a == "--print-prompt" {
+            print_prompt = true
+            i += 1
+        } else if a == "--help" || a == "-h" {
+            write_line_stdout("koennensiebittelauterreden CLI (Blood 0.0.21)")
+            write_line_stdout("Aufruf: ksblr-cli [--script predigt.md] [--glossary glossary.txt] [--width 52] [--lines 2] [--json] [--print-prompt]")
+            return 0u8
+        } else {
+            i += 1
+        }
+    }
+
+    let e = ksblr_core.SubEngine.new()
+    e.set_state(ksblr_core.SubState.Live, 0)
+    e.set_layout(width, max_lines, 8000, ksblr_core.FontSize.Gross, ksblr_core.BarPosition.Unten, ksblr_core.BeamerTheme.BeamerWeiss)
+
+    if !glossary_path.is_empty() {
+        let raw_g = try {
+            std.sys.Fs.read_regular_bounded(glossary_path, 262144)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("[!] Woerterbuch nicht lesbar: ${glossary_path}")
+                return 1u8
+            }
+        }
+        let g_lines = split_lines(raw_g.to_str() ?? "")
+        let gi: u64 = 0
+        while gi < g_lines.len() {
+            if g_lines.get_cloned(gi) is .Some(gl) {
+                let _ok = e.load_glossary_line(gl)
+            }
+            gi += 1
+        }
+    }
+
+    if !script_path.is_empty() {
+        let raw_s = try {
+            std.sys.Fs.read_regular_bounded(script_path, 524288)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("[!] Predigtskript nicht lesbar: ${script_path}")
+                return 1u8
+            }
+        }
+        let cnt = e.load_script(raw_s.to_str() ?? "")
+        std.sys.Stdio.eprintln("[OK] Predigtskript geladen (${cnt} Schluesselbegriffe)")
+    }
+
+    if print_prompt {
+        write_line_stdout(e.whisper_prompt())
+        return 0u8
+    }
+
+    let stdin_bytes = try {
+        std.sys.Stdio.read_all_bytes(1048576)?
+    } catch {
+        std.sys.IoError { .. } => std.bytes.Bytes.with_capacity(0)
+    }
+
+    let input_lines = split_lines(stdin_bytes.to_str() ?? "")
+    let now_ms: u64 = 1000
+    let li: u64 = 0
+    while li < input_lines.len() {
+        if input_lines.get_cloned(li) is .Some(line) {
+            let accepted = e.push_chunk(line, now_ms)
+            if accepted {
+                if as_json {
+                    write_line_stdout(e.render_json())
+                } else {
+                    write_line_stdout("--- [LIVE] ---")
+                    write_line_stdout(e.lines_text())
+                }
+            }
+            now_ms += 1000
+        }
+        li += 1
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_cli()
+    }
+}
+
+test "cli split_lines helper" {
+    let ls = split_lines("Zeile 1\r\nZeile 2\nZeile 3")
+    assert(ls.len() == 3)
+}

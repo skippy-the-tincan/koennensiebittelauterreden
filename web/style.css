@@ -1,0 +1,175 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #0a0a0a;
+  color: #f0f0f0;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+body.beamer-only {
+  background: transparent;
+}
+body.beamer-only .topbar,
+body.beamer-only .controls,
+body.beamer-only .keynote-slide {
+  display: none;
+}
+body.beamer-only .beamer-stage {
+  height: 100vh;
+  border: none;
+  background: transparent;
+}
+
+.app {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #2b2b2b;
+  padding-bottom: 8px;
+}
+.brand {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #cccccc;
+}
+.status-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border: 1px solid #666;
+  background: #141414;
+  color: #ffffff;
+}
+.status-badge.live {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+}
+
+.beamer-stage {
+  position: relative;
+  height: 360px;
+  background: #121821;
+  border: 2px solid #2f2f2f;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.keynote-slide {
+  text-align: center;
+  padding: 24px;
+  color: #e6ecf5;
+}
+.slide-ref {
+  font-size: 16px;
+  letter-spacing: 0.2em;
+  opacity: 0.7;
+  margin-bottom: 12px;
+}
+.slide-verse {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.slide-sub {
+  margin-top: 16px;
+  font-size: 13px;
+  opacity: 0.55;
+}
+
+.overlay-bar {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  padding: 16px 24px;
+  border-radius: 8px;
+  border: 2px solid #3a3a3a;
+  background: rgba(0, 0, 0, 0.94);
+  color: #ffffff;
+  text-align: center;
+  transition: opacity 0.35s ease;
+  opacity: 1;
+  pointer-events: none;
+}
+.overlay-bar.bottom { bottom: 18px; top: auto; }
+.overlay-bar.top { top: 18px; bottom: auto; }
+.overlay-bar.hidden { opacity: 0; }
+.overlay-text {
+  white-space: pre-line;
+  font-weight: 600;
+  line-height: 1.28;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.grid-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #bdbdbd;
+}
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.card {
+  background: #141414;
+  border: 1px solid #2b2b2b;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.card-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #d4d4d4;
+}
+.grow { flex: 1; min-width: 220px; }
+input, select, textarea, button {
+  background: #1b1b1b;
+  color: #f4f4f4;
+  border: 1px solid #3f3f3f;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.btn { cursor: pointer; font-weight: 600; }
+.btn:hover { border-color: #ffffff; }
+.btn.primary {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+}
+.mono-out {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #b8b8b8;
+  word-break: break-word;
+}
+@media (max-width: 780px) {
+  .two-col { grid-template-columns: 1fr; }
+}
